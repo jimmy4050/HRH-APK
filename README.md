@@ -46,6 +46,39 @@ Ensure your server serves:
 
 ---
 
+## 2A. Deploying on Vercel + Supabase (Recommended)
+
+This repository includes a pre-configured `vercel.json` (SPA rewrites excluding PWA assets, cache rules for service workers and hashed bundles, and strict security headers) and a complete PostgreSQL schema at `supabase/schema.sql`.
+
+### Step 1: Set Up Supabase Database
+1. Create a new project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor → New Query**, paste the contents of `supabase/schema.sql` (also copyable/downloadable directly from **More → Hospital Settings → Supabase Database & Vercel Cloud Sync**), and run it.
+   - This creates 8 tables (`hlg_settings`, `hlg_users`, `hlg_patients`, `hlg_templates`, `hlg_consents`, `hlg_rights_requests`, `hlg_breaches`, `hlg_audit_logs`), indexes, `updated_at` triggers, and an **append-only immutability trigger** on `hlg_audit_logs`.
+   - **Row Level Security (RLS) is enabled by default on every table.**
+3. Choose your RLS policy in `supabase/schema.sql`:
+   - **Option B (Testing / Private Sandbox):** Uncomments permissive `anon` sync policies so browser sync works immediately with only the URL and Anon/Publishable key. **Use only with synthetic/demo data.**
+   - **Option A (Production / Real Patient PII):** Keep Option B disabled, enable **Supabase Auth**, authenticate hospital staff sessions, and enable the commented `to authenticated` policies before storing real patient data.
+4. From **Project Settings → API**, copy your **Project URL** and **Anon / Publishable Key**.
+
+### Step 2: Deploy to Vercel
+1. Push this repository to GitHub/GitLab/Bitbucket and import it into [vercel.com](https://vercel.com).
+2. Vercel auto-detects **Vite** (`npm run build` → `dist/`). `vercel.json` automatically configures SPA routing, PWA caching headers, and security headers.
+3. Add these **Environment Variables** in **Project Settings → Environment Variables** (for Production/Preview):
+   - `VITE_SUPABASE_URL` = `https://<your-project>.supabase.co`
+   - `VITE_SUPABASE_ANON_KEY` = `<your-anon-or-publishable-key>`
+4. Deploy.
+
+> **Security Rule:** Never place a Supabase `service_role` secret key in Vercel `VITE_*` variables or in the browser Settings screen. Only use the public `anon` / publishable key in client apps. The app automatically rejects `service_role` JWTs and strips any locally stored key before syncing settings.
+
+### Step 3: Configure & Sync Inside the App
+- The app remains **offline-first**: encrypted local IndexedDB is always the immediate source of truth so OP/IP/OT consent capture keeps working during Wi-Fi outages.
+- Open **More → Hospital Settings → Supabase Database & Vercel Cloud Sync** (Admin only):
+  - Vercel environment variables are auto-detected if configured; you can also override Project URL and Anon Key directly in Settings (persisted locally on the device).
+  - Toggle **Enable Supabase Cloud Sync** to automatically push changes in the background when online.
+  - Use **Test Connection**, **Push Local → Supabase**, and **Pull Supabase → Local** at any time to verify connectivity or hydrate a new tablet.
+
+---
+
 ## 3. Wrapping into an Android APK
 
 ### Option A: PWABuilder (Fastest)

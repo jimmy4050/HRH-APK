@@ -39,6 +39,18 @@ import {
   verifyPin,
 } from './crypto';
 import { getDb, WrappedKeyRecord } from './db';
+import {
+  deleteRemoteRecord,
+  pullAllFromSupabase,
+  pushAllToSupabase,
+  pushAuditEntry,
+  pushBreach,
+  pushConsent,
+  pushPatient,
+  pushRightsRequest,
+  pushSingleSetting,
+  pushTemplate,
+} from './supabaseClient';
 
 /**
  * Single Repository / Service Layer for HLG Rotary Hospital – Consent Manager.
@@ -394,6 +406,7 @@ class LocalEncryptedRepository {
       record.id,
       `${isNew ? 'Registered' : 'Updated'} patient ${record.uhid} (${record.patientType})`
     );
+    this.getSettings().then((s) => pushPatient(record, s)).catch(() => {});
     return record;
   }
 
@@ -402,6 +415,7 @@ class LocalEncryptedRepository {
     const db = await getDb();
     await db.delete('patients', id);
     await this.appendAudit('delete', 'patient', id, `Deleted patient record ${uhid}`);
+    this.getSettings().then((s) => deleteRemoteRecord('hlg_patients', id, s)).catch(() => {});
   }
 
   // --- Templates ---
@@ -452,6 +466,7 @@ class LocalEncryptedRepository {
       updated.id,
       `${existing ? 'Updated' : 'Created'} template ${updated.code} v${updated.version}`
     );
+    this.getSettings().then((s) => pushTemplate(updated, s)).catch(() => {});
     return updated;
   }
 
@@ -484,6 +499,7 @@ class LocalEncryptedRepository {
       toHash.id,
       `${auditAction} · ${toHash.verificationId} · ${toHash.patientUhid} · ${toHash.templateCode} v${toHash.templateVersion} (${toHash.language})`
     );
+    this.getSettings().then((s) => pushConsent(toHash, s)).catch(() => {});
     return toHash;
   }
 
@@ -556,6 +572,7 @@ class LocalEncryptedRepository {
       updated.id,
       `Withdrew ${purposeKey} on ${updated.verificationId} (${updated.patientUhid}). Reason: ${reason || 'N/A'}`
     );
+    this.getSettings().then((s) => pushConsent(updated, s)).catch(() => {});
     return updated;
   }
 
@@ -569,6 +586,7 @@ class LocalEncryptedRepository {
       consentId,
       `Retention erasure approved and executed for ${verificationId}`
     );
+    this.getSettings().then((s) => deleteRemoteRecord('hlg_consents', consentId, s)).catch(() => {});
   }
 
   // --- Data Principal Rights Requests ---
@@ -594,6 +612,7 @@ class LocalEncryptedRepository {
       updated.id,
       `${isNew ? 'Logged' : 'Updated'} rights request ${updated.referenceNo} (${updated.type} · ${updated.status})`
     );
+    this.getSettings().then((s) => pushRightsRequest(updated, s)).catch(() => {});
     return updated;
   }
 
@@ -620,6 +639,7 @@ class LocalEncryptedRepository {
       updated.id,
       `${isNew ? 'Logged' : 'Updated'} breach incident ${updated.referenceNo} (${updated.severity} · ${updated.status})`
     );
+    this.getSettings().then((s) => pushBreach(updated, s)).catch(() => {});
     return updated;
   }
 
@@ -656,6 +676,7 @@ class LocalEncryptedRepository {
       const entryHash = await sha256Hex(canonicalJson(partial));
       const full: AuditLogEntry = { ...partial, entryHash };
       await db.put('auditLogs', { id: full.id, seq: full.seq, data: full });
+      pushAuditEntry(full, settings).catch(() => {});
     };
     this.auditChainLock = this.auditChainLock.then(run).catch(run);
     await this.auditChainLock;
@@ -776,6 +797,67 @@ class LocalEncryptedRepository {
       'restore',
       `Restored backup from ${payload.exportedAt} (${payload.patients.length} patients, ${payload.consents.length} consents)`
     );
+  }
+
+  // --- Supabase Cloud Sync ---
+  async syncPushToSupabase(settingsOverride?: HospitalSettings): Promise<{ ok: boolean; message: string; settings?: HospitalSettings }> {
+    this.requireDek();
+    const settings = settingsOverride || (await this.getSettings());
+    const [users, patients, templates, consents, rightsRequests, breaches, auditLogs] = await Promise.all([
+      this.getUsersPublic(),
+      this.getPatients(),
+      this.getTemplates(),
+      this.getConsents(),
+      this.getRightsRequests(),
+      this.getBreaches(),
+      this.getAuditLogs().then((a) => a.reverse()),
+    ]);
+    const res = await pushAllToSupabase(
+      { settings, users, patients, templates, consents, rightsRequests, breaches, auditLogs },
+      settings
+    );
+    if (!res.ok) return res;
+    const updatedSettings = await this.saveSettings(
+      { ...settings, supabaseLastSyncAt: new Date().toISOString() },
+      false
+    );
+    await pushSingleSetting(updatedSettings).catch(() => {});
+    await this.appendAudit('export', 'supabase', 'sync_push', res.message);
+    return { ok: true, message: res.message, settings: updatedSettings };
+  }
+
+  async syncPullFromSupabase(settingsOverride?: HospitalSettings): Promise<{ ok: boolean; message: string; settings?: HospitalSettings }> {
+    const dek = this.requireDek();
+    const settings = settingsOverride || (await this.getSettings());
+    const res = await pullAllFromSupabase(settings);
+    if (!res.ok || !res.data) return { ok: false, message: res.message };
+
+    const db = await getDb();
+    for (const t of res.data.templates || []) {
+      await db.put('templates', { id: t.id, data: t });
+    }
+    for (const p of res.data.patients || []) {
+      await db.put('patients', { id: p.id, data: await encryptJson(p, dek) });
+    }
+    for (const c of res.data.consents || []) {
+      await db.put('consents', { id: c.id, data: await encryptJson(c, dek) });
+    }
+    for (const r of res.data.rightsRequests || []) {
+      await db.put('rightsRequests', { id: r.id, data: await encryptJson(r, dek) });
+    }
+    for (const b of res.data.breaches || []) {
+      await db.put('breaches', { id: b.id, data: await encryptJson(b, dek) });
+    }
+    for (const log of res.data.auditLogs || []) {
+      await db.put('auditLogs', { id: log.id, seq: log.seq, data: log });
+    }
+
+    const updatedSettings = await this.saveSettings(
+      { ...settings, supabaseLastSyncAt: new Date().toISOString() },
+      false
+    );
+    await this.appendAudit('edit', 'supabase', 'sync_pull', res.message);
+    return { ok: true, message: res.message, settings: updatedSettings };
   }
 }
 

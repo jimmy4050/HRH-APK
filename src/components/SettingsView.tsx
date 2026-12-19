@@ -1,16 +1,37 @@
 import React, { useState } from 'react';
-import { Fingerprint, Save, Upload } from 'lucide-react';
+import {
+  CheckCircle2,
+  CloudDownload,
+  CloudUpload,
+  Copy,
+  Database,
+  Download,
+  Eye,
+  EyeOff,
+  Fingerprint,
+  Save,
+  ShieldAlert,
+  Upload,
+} from 'lucide-react';
 import { HospitalSettings, Language } from '../types';
 import { DEFAULT_LOGO_PATH } from '../data/seedData';
 import { useDict } from '../i18n/dictionary';
 import { repo } from '../services/repository';
-import { isWebAuthnSupported } from '../services/utils';
+import {
+  getEnvSupabaseConfig,
+  resolveSupabaseConfig,
+  testSupabaseConnection,
+  validateSupabaseConfig,
+} from '../services/supabaseClient';
+import { SUPABASE_SCHEMA_SQL } from '../services/supabaseSchemaSql';
+import { downloadBlob, formatDateTime, isWebAuthnSupported } from '../services/utils';
 import { BrandLogo, Field, btnPrimaryCls, btnSecondaryCls, inputCls } from './CommonUI';
 
 interface SettingsViewProps {
   settings: HospitalSettings;
   language: Language;
   onSaved: (settings: HospitalSettings) => void;
+  onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
@@ -18,10 +39,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
   language,
   onSaved,
+  onRefresh,
   onNotify,
 }) => {
   const d = useDict(language);
   const [form, setForm] = useState<HospitalSettings>(settings);
+  const [showKey, setShowKey] = useState(false);
+  const [sbBusy, setSbBusy] = useState(false);
+  const [sbStatus, setSbStatus] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const envSb = getEnvSupabaseConfig();
+  const hasEnvSb = !!(envSb.url && envSb.anonKey);
 
   const handleLogoFile = (file: File) => {
     const reader = new FileReader();
@@ -35,6 +63,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (form.supabaseUrl || form.supabaseAnonKey) {
+      const err = validateSupabaseConfig(
+        form.supabaseUrl || envSb.url,
+        form.supabaseAnonKey || envSb.anonKey
+      );
+      if (err) {
+        setSbStatus({ ok: false, message: err });
+        return;
+      }
+    }
     const saved = await repo.saveSettings(form);
     onSaved(saved);
     onNotify(d.settings.savedSuccess);
@@ -47,6 +85,72 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Biometric setup cancelled');
     }
+  };
+
+  const handleTestSupabase = async () => {
+    const resolved = resolveSupabaseConfig(form);
+    setSbBusy(true);
+    setSbStatus(null);
+    try {
+      const res = await testSupabaseConnection(resolved.url, resolved.anonKey);
+      setSbStatus(res);
+    } finally {
+      setSbBusy(false);
+    }
+  };
+
+  const handlePushSupabase = async () => {
+    setSbBusy(true);
+    setSbStatus(null);
+    try {
+      const saved = await repo.saveSettings(form, false);
+      onSaved(saved);
+      const res = await repo.syncPushToSupabase(saved);
+      setSbStatus({ ok: res.ok, message: res.message });
+      if (res.settings) {
+        setForm(res.settings);
+        onSaved(res.settings);
+      }
+    } catch (err) {
+      setSbStatus({ ok: false, message: err instanceof Error ? err.message : 'Push failed' });
+    } finally {
+      setSbBusy(false);
+    }
+  };
+
+  const handlePullSupabase = async () => {
+    setSbBusy(true);
+    setSbStatus(null);
+    try {
+      const saved = await repo.saveSettings(form, false);
+      onSaved(saved);
+      const res = await repo.syncPullFromSupabase(saved);
+      setSbStatus({ ok: res.ok, message: res.message });
+      if (res.ok) {
+        if (res.settings) {
+          setForm(res.settings);
+          onSaved(res.settings);
+        }
+        await onRefresh();
+      }
+    } catch (err) {
+      setSbStatus({ ok: false, message: err instanceof Error ? err.message : 'Pull failed' });
+    } finally {
+      setSbBusy(false);
+    }
+  };
+
+  const handleCopySql = async () => {
+    try {
+      await navigator.clipboard.writeText(SUPABASE_SCHEMA_SQL);
+      onNotify(d.settings.supabaseSqlCopied);
+    } catch {
+      downloadBlob(new Blob([SUPABASE_SCHEMA_SQL], { type: 'text/sql' }), 'schema.sql');
+    }
+  };
+
+  const handleDownloadSql = () => {
+    downloadBlob(new Blob([SUPABASE_SCHEMA_SQL], { type: 'text/sql;charset=utf-8' }), 'supabase-hlg-schema.sql');
   };
 
   return (
@@ -63,9 +167,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <label className={`${btnSecondaryCls} cursor-pointer`}>
               <Upload className="h-4 w-4" />
               {d.settings.uploadLogo}
-              <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleLogoFile(f); }} />
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleLogoFile(f);
+                }}
+              />
             </label>
-            <button type="button" onClick={() => setForm({ ...form, logoDataUrl: DEFAULT_LOGO_PATH })} className={btnSecondaryCls}>
+            <button
+              type="button"
+              onClick={() => setForm({ ...form, logoDataUrl: DEFAULT_LOGO_PATH })}
+              className={btnSecondaryCls}
+            >
               {d.settings.resetLogo}
             </button>
           </div>
@@ -124,6 +240,112 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <input className={inputCls} type="email" value={form.grievanceOfficerEmail} onChange={(e) => setForm({ ...form, grievanceOfficerEmail: e.target.value })} />
           </Field>
         </div>
+      </div>
+
+      {/* Supabase & Vercel Database Settings */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-hlg-blue dark:text-blue-300 flex items-center gap-2">
+            <Database className="h-4 w-4" />
+            {d.settings.supabaseSection}
+          </h2>
+          {form.supabaseLastSyncAt && (
+            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              {d.settings.supabaseLastSync}: {formatDateTime(form.supabaseLastSyncAt, language)}
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-slate-600 dark:text-slate-400">{d.settings.supabaseHint}</p>
+
+        {hasEnvSb && (
+          <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200">
+            {d.settings.supabaseEnvDetected}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-3.5">
+          <Field label={d.settings.supabaseUrl}>
+            <input
+              className={`${inputCls} font-mono text-xs`}
+              placeholder={hasEnvSb ? envSb.url : 'https://your-project.supabase.co'}
+              value={form.supabaseUrl || ''}
+              onChange={(e) => setForm({ ...form, supabaseUrl: e.target.value })}
+            />
+          </Field>
+          <Field label={d.settings.supabaseAnonKey}>
+            <div className="relative">
+              <input
+                className={`${inputCls} font-mono text-xs pr-12`}
+                type={showKey ? 'text' : 'password'}
+                autoComplete="off"
+                placeholder={hasEnvSb ? 'Using VITE_SUPABASE_ANON_KEY from Vercel' : 'eyJhbGciOi... or sb_publishable_...'}
+                value={form.supabaseAnonKey || ''}
+                onChange={(e) => setForm({ ...form, supabaseAnonKey: e.target.value })}
+              />
+              <button
+                type="button"
+                onClick={() => setShowKey((s) => !s)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
+                aria-label={showKey ? d.common.hide : d.common.reveal}
+              >
+                {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </Field>
+        </div>
+
+        <label className="flex items-center gap-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={!!form.supabaseSyncEnabled}
+            onChange={(e) => setForm({ ...form, supabaseSyncEnabled: e.target.checked })}
+            className="h-5 w-5 accent-hlg-blue"
+          />
+          {d.settings.supabaseEnableSync}
+        </label>
+
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={sbBusy} onClick={handleTestSupabase} className={btnSecondaryCls}>
+            <Database className="h-4 w-4" />
+            {d.settings.supabaseTestConnection}
+          </button>
+          <button type="button" disabled={sbBusy} onClick={handlePushSupabase} className={btnSecondaryCls}>
+            <CloudUpload className="h-4 w-4" />
+            {d.settings.supabasePush}
+          </button>
+          <button type="button" disabled={sbBusy} onClick={handlePullSupabase} className={btnSecondaryCls}>
+            <CloudDownload className="h-4 w-4" />
+            {d.settings.supabasePull}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <button type="button" onClick={handleCopySql} className={btnSecondaryCls}>
+            <Copy className="h-4 w-4" />
+            {d.settings.supabaseCopySql}
+          </button>
+          <button type="button" onClick={handleDownloadSql} className={btnSecondaryCls}>
+            <Download className="h-4 w-4" />
+            {d.settings.supabaseDownloadSql}
+          </button>
+        </div>
+
+        {sbStatus && (
+          <div
+            className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium flex items-start gap-2 ${
+              sbStatus.ok
+                ? 'border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200'
+                : 'border-hlg-red/40 bg-red-50 dark:bg-red-950/30 text-hlg-red dark:text-red-300'
+            }`}
+          >
+            {sbStatus.ok ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+            ) : (
+              <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
+            )}
+            <span>{sbStatus.message}</span>
+          </div>
+        )}
       </div>
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">

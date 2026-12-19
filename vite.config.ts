@@ -13,6 +13,7 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
+          'favicon.ico',
           'hospital-logo.jpg',
           'apple-touch-icon.png',
           'pwa-192x192.png',
@@ -87,6 +88,22 @@ export default defineConfig(() => {
       dedupe: ['react', 'react-dom'],
       alias: {
         '@': path.resolve(__dirname, '.'),
+      },
+    },
+    build: {
+      target: 'es2022',
+      sourcemap: false,
+      chunkSizeWarningLimit: 1200,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return;
+            if (id.includes('@supabase')) return 'supabase';
+            if (id.includes('jspdf') || id.includes('html2canvas') || id.includes('qrcode')) return 'pdf-vendor';
+            if (id.includes('lucide-react')) return 'icons';
+            if (id.includes('react-dom') || id.includes('/react/')) return 'react-vendor';
+          },
+        },
       },
     },
     server: {

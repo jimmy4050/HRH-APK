@@ -48,6 +48,10 @@ export interface HospitalSettings {
   dpbWebsite: string;
   defaultLanguage: Language;
   syncServerUrl: string;
+  supabaseUrl?: string;
+  supabaseAnonKey?: string;
+  supabaseSyncEnabled?: boolean;
+  supabaseLastSyncAt?: string;
   lastBackupAt?: string;
   deviceId: string;
   onboardingCompleted: boolean;

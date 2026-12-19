@@ -31,6 +31,9 @@ export function getDefaultSettings(deviceId?: string): HospitalSettings {
     dpbWebsite: 'https://www.meity.gov.in',
     defaultLanguage: 'en',
     syncServerUrl: '',
+    supabaseUrl: '',
+    supabaseAnonKey: '',
+    supabaseSyncEnabled: false,
     lastBackupAt: new Date(Date.now() - 9 * 86400000).toISOString(), // 9 days ago so reminder shows
     deviceId: deviceId || `DEV-${randomHex(4).toUpperCase()}`,
     onboardingCompleted: false,

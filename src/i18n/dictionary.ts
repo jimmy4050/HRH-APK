@@ -470,6 +470,19 @@ export interface Dictionary {
     syncServerUrl: string;
     syncServerHint: string;
     savedSuccess: string;
+    supabaseSection: string;
+    supabaseHint: string;
+    supabaseUrl: string;
+    supabaseAnonKey: string;
+    supabaseEnvDetected: string;
+    supabaseEnableSync: string;
+    supabaseTestConnection: string;
+    supabasePush: string;
+    supabasePull: string;
+    supabaseLastSync: string;
+    supabaseCopySql: string;
+    supabaseDownloadSql: string;
+    supabaseSqlCopied: string;
   };
   backup: {
     title: string;
@@ -951,6 +964,19 @@ export const DICT: Record<Language, Dictionary> = {
       syncServerUrl: 'Sync Server URL (Future HIMS / REST API)',
       syncServerHint: 'Leave blank for 100% offline local device storage. See README for API contract.',
       savedSuccess: 'Settings saved.',
+      supabaseSection: 'Supabase Database & Vercel Cloud Sync',
+      supabaseHint: 'Optional cloud database for multi-device hospital sync when deployed on Vercel. Never enter a service_role key here.',
+      supabaseUrl: 'Supabase Project URL',
+      supabaseAnonKey: 'Supabase Anon / Publishable Key',
+      supabaseEnvDetected: 'Configured via Vercel environment variables (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY). Values below override them on this device.',
+      supabaseEnableSync: 'Enable automatic Supabase sync when online',
+      supabaseTestConnection: 'Test Connection',
+      supabasePush: 'Push Local → Supabase',
+      supabasePull: 'Pull Supabase → Local',
+      supabaseLastSync: 'Last Sync',
+      supabaseCopySql: 'Copy SQL Schema',
+      supabaseDownloadSql: 'Download schema.sql',
+      supabaseSqlCopied: 'SQL schema copied to clipboard.',
     },
     backup: {
       title: 'Encrypted Backup & Restore',
@@ -1455,6 +1481,19 @@ export const DICT: Record<Language, Dictionary> = {
       syncServerUrl: 'સિંક સર્વર URL (ભવિષ્યના HIMS માટે)',
       syncServerHint: 'સંપૂર્ણ ઓફલાઇન ઉપયોગ માટે ખાલી રાખો.',
       savedSuccess: 'સેટિંગ્સ સાચવાઈ ગયા છે.',
+      supabaseSection: 'Supabase ડેટાબેઝ અને Vercel ક્લાઉડ સિંક',
+      supabaseHint: 'Vercel પર ડિપ્લોય કરતી વખતે મલ્ટી-ડિવાઇસ સિંક માટે વૈકલ્પિક Supabase સેટિંગ્સ. ક્યારેય service_role કી દાખલ કરશો નહીં.',
+      supabaseUrl: 'Supabase પ્રોજેક્ટ URL',
+      supabaseAnonKey: 'Supabase Anon / Publishable Key',
+      supabaseEnvDetected: 'Vercel એન્વાયર્નમેન્ટ વેરિયેબલ દ્વારા સેટ થયેલ છે. નીચેની વિગત તેને આ ઉપકરણ માટે બદલશે.',
+      supabaseEnableSync: 'ઓનલાઇન હોય ત્યારે આપમેળે Supabase સિંક ચાલુ રાખો',
+      supabaseTestConnection: 'કનેક્શન ચકાસો',
+      supabasePush: 'સ્થાનિક → Supabase મોકલો',
+      supabasePull: 'Supabase → સ્થાનિક લાવો',
+      supabaseLastSync: 'છેલ્લું સિંક',
+      supabaseCopySql: 'SQL સ્કીમા કોપી કરો',
+      supabaseDownloadSql: 'schema.sql ડાઉનલોડ કરો',
+      supabaseSqlCopied: 'SQL સ્કીમા કોપી થઈ ગઈ.',
     },
     backup: {
       title: 'સુરક્ષિત બેકઅપ અને રીસ્ટોર',
@@ -1959,6 +1998,19 @@ export const DICT: Record<Language, Dictionary> = {
       syncServerUrl: 'सिंक सर्वर URL (भविष्य के HIMS हेतु)',
       syncServerHint: 'पूर्णतः ऑफ़लाइन स्थानीय उपयोग के लिए खाली रखें।',
       savedSuccess: 'सेटिंग्स सहेजी गईं।',
+      supabaseSection: 'Supabase डेटाबेस और Vercel क्लाउड सिंक',
+      supabaseHint: 'Vercel पर डिप्लॉय करने हेतु वैकल्पिक Supabase मल्टी-डिवाइस सिंक। कभी भी service_role की दर्ज न करें।',
+      supabaseUrl: 'Supabase प्रोजेक्ट URL',
+      supabaseAnonKey: 'Supabase Anon / Publishable Key',
+      supabaseEnvDetected: 'Vercel एनवायरनमेंट वेरिएबल से कॉन्फ़िगर है। नीचे दिए गए मान इस डिवाइस पर उन्हें ओवरराइड करेंगे।',
+      supabaseEnableSync: 'ऑनलाइन होने पर स्वचालित Supabase सिंक सक्षम करें',
+      supabaseTestConnection: 'कनेक्शन जाँचें',
+      supabasePush: 'लोकल → Supabase भेजें',
+      supabasePull: 'Supabase → लोकल लाएँ',
+      supabaseLastSync: 'अंतिम सिंक',
+      supabaseCopySql: 'SQL स्कीमा कॉपी करें',
+      supabaseDownloadSql: 'schema.sql डाउनलोड करें',
+      supabaseSqlCopied: 'SQL स्कीमा कॉपी हो गई।',
     },
     backup: {
       title: 'एन्क्रिप्टेड बैकअप और रीस्टोर',

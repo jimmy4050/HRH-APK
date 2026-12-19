@@ -504,6 +504,7 @@ export default function App() {
             settings={settings}
             language={language}
             onSaved={(s) => setSettings(s)}
+            onRefresh={refreshAllData}
             onNotify={showToast}
           />
         )}
