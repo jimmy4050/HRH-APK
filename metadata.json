@@ -1,0 +1,6 @@
+{
+  "name": "HLG Rotary Hospital – Consent Manager",
+  "description": "Offline-first patient consent management PWA for Haria L G Rotary Hospital (OP, IP, OT) compliant with India's DPDP Act 2023, supporting English, Gujarati, and Hindi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
