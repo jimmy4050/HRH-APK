@@ -233,43 +233,90 @@ export interface FullSyncDataset {
   auditLogs: AuditLogEntry[];
 }
 
+function toIsoOrNull(value?: string | null): string | null {
+  if (!value || !value.trim()) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function toDateOrNull(value?: string | null): string | null {
+  if (!value || !value.trim()) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) return value.trim();
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+}
+
+let lastBackgroundSyncError: string | null = null;
+export function getLastBackgroundSyncError(): string | null {
+  return lastBackgroundSyncError;
+}
+export function clearLastBackgroundSyncError(): void {
+  lastBackgroundSyncError = null;
+}
+
+function recordSyncResult(table: string, error: { code?: string; message: string } | null): void {
+  if (error) {
+    lastBackgroundSyncError = formatSupabaseError(`Auto-sync failed (${table})`, error);
+  } else {
+    lastBackgroundSyncError = null;
+  }
+}
+
 export async function pushSingleSetting(settings: HospitalSettings): Promise<void> {
   if (!settings.supabaseSyncEnabled || !navigator.onLine) return;
   const client = getSupabaseClient(settings);
   if (!client) return;
   // Strip local-only credentials before syncing hospital profile JSON
   const safeSettings = { ...settings, supabaseAnonKey: '' };
-  await client.from('hlg_settings').upsert({
+  const { error } = await client.from('hlg_settings').upsert({
     id: safeSettings.id,
     hospital_name: safeSettings.hospitalName,
     dpo_email: safeSettings.dpoEmail,
     data: safeSettings,
     updated_at: new Date().toISOString(),
   });
+  recordSyncResult('hlg_settings', error);
+}
+
+export async function pushUser(user: UserRecord, settings: HospitalSettings): Promise<void> {
+  if (!settings.supabaseSyncEnabled || !navigator.onLine) return;
+  const client = getSupabaseClient(settings);
+  if (!client) return;
+  const { error } = await client.from('hlg_users').upsert({
+    id: user.id,
+    username: user.username,
+    full_name: user.fullName,
+    role: user.role,
+    active: user.active,
+    data: user,
+    updated_at: new Date().toISOString(),
+  });
+  recordSyncResult('hlg_users', error);
 }
 
 export async function pushPatient(patient: Patient, settings: HospitalSettings): Promise<void> {
   if (!settings.supabaseSyncEnabled || !navigator.onLine) return;
   const client = getSupabaseClient(settings);
   if (!client) return;
-  await client.from('hlg_patients').upsert({
+  const { error } = await client.from('hlg_patients').upsert({
     id: patient.id,
     uhid: patient.uhid,
     patient_name: patient.name,
     patient_type: patient.patientType,
     department: patient.department || null,
-    ot_date: patient.otDate || null,
+    ot_date: toIsoOrNull(patient.otDate),
     is_minor: !!patient.isMinor,
     data: patient,
     updated_at: new Date().toISOString(),
   });
+  recordSyncResult('hlg_patients', error);
 }
 
 export async function pushTemplate(tpl: ConsentTemplate, settings: HospitalSettings): Promise<void> {
   if (!settings.supabaseSyncEnabled || !navigator.onLine) return;
   const client = getSupabaseClient(settings);
   if (!client) return;
-  await client.from('hlg_templates').upsert({
+  const { error } = await client.from('hlg_templates').upsert({
     id: tpl.id,
     code: tpl.code,
     version: tpl.version,
@@ -279,13 +326,14 @@ export async function pushTemplate(tpl: ConsentTemplate, settings: HospitalSetti
     data: tpl,
     updated_at: new Date().toISOString(),
   });
+  recordSyncResult('hlg_templates', error);
 }
 
 export async function pushConsent(rec: ConsentRecord, settings: HospitalSettings): Promise<void> {
   if (!settings.supabaseSyncEnabled || !navigator.onLine) return;
   const client = getSupabaseClient(settings);
   if (!client) return;
-  await client.from('hlg_consents').upsert({
+  const { error } = await client.from('hlg_consents').upsert({
     id: rec.id,
     verification_id: rec.verificationId,
     patient_id: rec.patientId,
@@ -295,57 +343,63 @@ export async function pushConsent(rec: ConsentRecord, settings: HospitalSettings
     language: rec.language,
     status: rec.status,
     sha256_hash: rec.sha256Hash || null,
-    signed_at: rec.signedAt || null,
-    review_due_at: rec.reviewDueAt || null,
+    signed_at: toIsoOrNull(rec.signedAt),
+    review_due_at: toIsoOrNull(rec.reviewDueAt),
     data: rec,
     updated_at: new Date().toISOString(),
   });
+  recordSyncResult('hlg_consents', error);
 }
 
 export async function pushRightsRequest(req: RightsRequest, settings: HospitalSettings): Promise<void> {
   if (!settings.supabaseSyncEnabled || !navigator.onLine) return;
   const client = getSupabaseClient(settings);
   if (!client) return;
-  await client.from('hlg_rights_requests').upsert({
+  const { error } = await client.from('hlg_rights_requests').upsert({
     id: req.id,
     reference_no: req.referenceNo,
     request_type: req.type,
     status: req.status,
-    due_date: req.dueDate,
+    due_date: toDateOrNull(req.dueDate) || new Date().toISOString().slice(0, 10),
     data: req,
     updated_at: new Date().toISOString(),
   });
+  recordSyncResult('hlg_rights_requests', error);
 }
 
 export async function pushBreach(item: BreachIncident, settings: HospitalSettings): Promise<void> {
   if (!settings.supabaseSyncEnabled || !navigator.onLine) return;
   const client = getSupabaseClient(settings);
   if (!client) return;
-  await client.from('hlg_breaches').upsert({
+  const { error } = await client.from('hlg_breaches').upsert({
     id: item.id,
     reference_no: item.referenceNo,
     severity: item.severity,
     status: item.status,
-    incident_date: item.incidentDate,
+    incident_date: toDateOrNull(item.incidentDate) || new Date().toISOString().slice(0, 10),
     data: item,
     updated_at: new Date().toISOString(),
   });
+  recordSyncResult('hlg_breaches', error);
 }
 
 export async function pushAuditEntry(entry: AuditLogEntry, settings: HospitalSettings): Promise<void> {
   if (!settings.supabaseSyncEnabled || !navigator.onLine) return;
   const client = getSupabaseClient(settings);
   if (!client) return;
-  await client.from('hlg_audit_logs').insert({
+  const { error } = await client.from('hlg_audit_logs').insert({
     id: entry.id,
     seq: entry.seq,
     action: entry.action,
     actor: entry.username,
     entry_hash: entry.entryHash,
     prev_hash: entry.prevHash,
-    created_at: entry.timestamp,
+    created_at: toIsoOrNull(entry.timestamp) || new Date().toISOString(),
     data: entry,
   });
+  if (error && error.code !== '23505') {
+    recordSyncResult('hlg_audit_logs', error);
+  }
 }
 
 export async function deleteRemoteRecord(
@@ -370,127 +424,168 @@ export async function pushAllToSupabase(
   }
   const safeSettings = { ...dataset.settings, supabaseAnonKey: '' };
 
-  const ops = await Promise.all([
-    client.from('hlg_settings').upsert({
-      id: safeSettings.id,
-      hospital_name: safeSettings.hospitalName,
-      dpo_email: safeSettings.dpoEmail,
-      data: safeSettings,
-      updated_at: new Date().toISOString(),
-    }),
-    dataset.users.length > 0
-      ? client.from('hlg_users').upsert(
-          dataset.users.map((u) => ({
-            id: u.id,
-            username: u.username,
-            full_name: u.fullName,
-            role: u.role,
-            active: u.active,
-            data: u,
-          }))
-        )
-      : Promise.resolve({ error: null }),
-    dataset.patients.length > 0
-      ? client.from('hlg_patients').upsert(
-          dataset.patients.map((p) => ({
-            id: p.id,
-            uhid: p.uhid,
-            patient_name: p.name,
-            patient_type: p.patientType,
-            department: p.department || null,
-            ot_date: p.otDate || null,
-            is_minor: !!p.isMinor,
-            data: p,
-          }))
-        )
-      : Promise.resolve({ error: null }),
-    dataset.templates.length > 0
-      ? client.from('hlg_templates').upsert(
-          dataset.templates.map((t) => ({
-            id: t.id,
-            code: t.code,
-            version: t.version,
-            category: t.category,
-            legal_review_status: t.legalReviewStatus,
-            active: t.active,
-            data: t,
-          }))
-        )
-      : Promise.resolve({ error: null }),
-    dataset.consents.length > 0
-      ? client.from('hlg_consents').upsert(
-          dataset.consents.map((c) => ({
-            id: c.id,
-            verification_id: c.verificationId,
-            patient_id: c.patientId,
-            patient_uhid: c.patientUhid,
-            template_id: c.templateId,
-            template_version: c.templateVersion,
-            language: c.language,
-            status: c.status,
-            sha256_hash: c.sha256Hash || null,
-            signed_at: c.signedAt || null,
-            review_due_at: c.reviewDueAt || null,
-            data: c,
-          }))
-        )
-      : Promise.resolve({ error: null }),
-    dataset.rightsRequests.length > 0
-      ? client.from('hlg_rights_requests').upsert(
-          dataset.rightsRequests.map((r) => ({
-            id: r.id,
-            reference_no: r.referenceNo,
-            request_type: r.type,
-            status: r.status,
-            due_date: r.dueDate,
-            data: r,
-          }))
-        )
-      : Promise.resolve({ error: null }),
-    dataset.breaches.length > 0
-      ? client.from('hlg_breaches').upsert(
-          dataset.breaches.map((b) => ({
-            id: b.id,
-            reference_no: b.referenceNo,
-            severity: b.severity,
-            status: b.status,
-            incident_date: b.incidentDate,
-            data: b,
-          }))
-        )
-      : Promise.resolve({ error: null }),
-    dataset.auditLogs.length > 0
-      ? client.from('hlg_audit_logs').upsert(
-          dataset.auditLogs.map((a) => ({
-            id: a.id,
-            seq: a.seq,
-            action: a.action,
-            actor: a.username,
-            entry_hash: a.entryHash,
-            prev_hash: a.prevHash,
-            created_at: a.timestamp,
-            data: a,
-          })),
-          { onConflict: 'id', ignoreDuplicates: true }
-        )
-      : Promise.resolve({ error: null }),
-  ]);
-
-  const firstErr = ops.find((o) => o.error)?.error;
-  if (firstErr) {
-    return { ok: false, message: formatSupabaseError('Sync failed', firstErr) };
+  // Filter audit logs against existing remote seq/id values so multi-device
+  // pushes never fail with 23505 on the immutable append-only audit table.
+  let newAuditLogs = dataset.auditLogs;
+  if (dataset.auditLogs.length > 0) {
+    const { data: existingAudit } = await client.from('hlg_audit_logs').select('id,seq');
+    if (existingAudit) {
+      const existingIds = new Set(existingAudit.map((r) => r.id as string));
+      const existingSeqs = new Set(existingAudit.map((r) => r.seq as number));
+      newAuditLogs = dataset.auditLogs.filter(
+        (a) => !existingIds.has(a.id) && !existingSeqs.has(a.seq)
+      );
+    }
   }
 
+  const namedOps = await Promise.all([
+    client
+      .from('hlg_settings')
+      .upsert({
+        id: safeSettings.id,
+        hospital_name: safeSettings.hospitalName,
+        dpo_email: safeSettings.dpoEmail,
+        data: safeSettings,
+        updated_at: new Date().toISOString(),
+      })
+      .then((r) => ({ table: 'hlg_settings', error: r.error })),
+    dataset.users.length > 0
+      ? client
+          .from('hlg_users')
+          .upsert(
+            dataset.users.map((u) => ({
+              id: u.id,
+              username: u.username,
+              full_name: u.fullName,
+              role: u.role,
+              active: u.active,
+              data: u,
+            }))
+          )
+          .then((r) => ({ table: 'hlg_users', error: r.error }))
+      : Promise.resolve({ table: 'hlg_users', error: null }),
+    dataset.patients.length > 0
+      ? client
+          .from('hlg_patients')
+          .upsert(
+            dataset.patients.map((p) => ({
+              id: p.id,
+              uhid: p.uhid,
+              patient_name: p.name,
+              patient_type: p.patientType,
+              department: p.department || null,
+              ot_date: toIsoOrNull(p.otDate),
+              is_minor: !!p.isMinor,
+              data: p,
+            }))
+          )
+          .then((r) => ({ table: 'hlg_patients', error: r.error }))
+      : Promise.resolve({ table: 'hlg_patients', error: null }),
+    dataset.templates.length > 0
+      ? client
+          .from('hlg_templates')
+          .upsert(
+            dataset.templates.map((t) => ({
+              id: t.id,
+              code: t.code,
+              version: t.version,
+              category: t.category,
+              legal_review_status: t.legalReviewStatus,
+              active: t.active,
+              data: t,
+            }))
+          )
+          .then((r) => ({ table: 'hlg_templates', error: r.error }))
+      : Promise.resolve({ table: 'hlg_templates', error: null }),
+    dataset.consents.length > 0
+      ? client
+          .from('hlg_consents')
+          .upsert(
+            dataset.consents.map((c) => ({
+              id: c.id,
+              verification_id: c.verificationId,
+              patient_id: c.patientId,
+              patient_uhid: c.patientUhid,
+              template_id: c.templateId,
+              template_version: c.templateVersion,
+              language: c.language,
+              status: c.status,
+              sha256_hash: c.sha256Hash || null,
+              signed_at: toIsoOrNull(c.signedAt),
+              review_due_at: toIsoOrNull(c.reviewDueAt),
+              data: c,
+            }))
+          )
+          .then((r) => ({ table: 'hlg_consents', error: r.error }))
+      : Promise.resolve({ table: 'hlg_consents', error: null }),
+    dataset.rightsRequests.length > 0
+      ? client
+          .from('hlg_rights_requests')
+          .upsert(
+            dataset.rightsRequests.map((r) => ({
+              id: r.id,
+              reference_no: r.referenceNo,
+              request_type: r.type,
+              status: r.status,
+              due_date: toDateOrNull(r.dueDate) || new Date().toISOString().slice(0, 10),
+              data: r,
+            }))
+          )
+          .then((r) => ({ table: 'hlg_rights_requests', error: r.error }))
+      : Promise.resolve({ table: 'hlg_rights_requests', error: null }),
+    dataset.breaches.length > 0
+      ? client
+          .from('hlg_breaches')
+          .upsert(
+            dataset.breaches.map((b) => ({
+              id: b.id,
+              reference_no: b.referenceNo,
+              severity: b.severity,
+              status: b.status,
+              incident_date: toDateOrNull(b.incidentDate) || new Date().toISOString().slice(0, 10),
+              data: b,
+            }))
+          )
+          .then((r) => ({ table: 'hlg_breaches', error: r.error }))
+      : Promise.resolve({ table: 'hlg_breaches', error: null }),
+    newAuditLogs.length > 0
+      ? client
+          .from('hlg_audit_logs')
+          .insert(
+            newAuditLogs.map((a) => ({
+              id: a.id,
+              seq: a.seq,
+              action: a.action,
+              actor: a.username,
+              entry_hash: a.entryHash,
+              prev_hash: a.prevHash,
+              created_at: toIsoOrNull(a.timestamp) || new Date().toISOString(),
+              data: a,
+            }))
+          )
+          .then((r) => ({ table: 'hlg_audit_logs', error: r.error }))
+      : Promise.resolve({ table: 'hlg_audit_logs', error: null }),
+  ]);
+
+  const failedOp = namedOps.find((o) => o.error);
+  if (failedOp?.error) {
+    const msg = formatSupabaseError(`Sync failed on ${failedOp.table}`, failedOp.error);
+    lastBackgroundSyncError = msg;
+    return { ok: false, message: msg };
+  }
+
+  lastBackgroundSyncError = null;
   return {
     ok: true,
-    message: `Synced ${dataset.patients.length} patients and ${dataset.consents.length} consents to Supabase.`,
+    message: `Synced ${dataset.patients.length} patients, ${dataset.consents.length} consents, ${dataset.templates.length} templates, and ${dataset.users.length} users to Supabase.`,
     counts: {
       patients: dataset.patients.length,
       consents: dataset.consents.length,
       templates: dataset.templates.length,
+      users: dataset.users.length,
       requests: dataset.rightsRequests.length,
       breaches: dataset.breaches.length,
-      auditLogs: dataset.auditLogs.length,
+      auditLogs: newAuditLogs.length,
     },
   };
 }

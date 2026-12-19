@@ -22,6 +22,7 @@ import { useDict } from '../i18n/dictionary';
 import { repo } from '../services/repository';
 import {
   getEnvSupabaseConfig,
+  getLastBackgroundSyncError,
   resolveSupabaseConfig,
   SupabaseAuthUser,
   testSupabaseConnection,
@@ -60,6 +61,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   useEffect(() => {
     repo.getSupabaseUser(settings).then(setSbUser).catch(() => setSbUser(null));
+    const lastErr = getLastBackgroundSyncError();
+    if (lastErr) {
+      setSbStatus({ ok: false, message: lastErr });
+    }
   }, [settings]);
 
   const handleSupabaseSignIn = async () => {

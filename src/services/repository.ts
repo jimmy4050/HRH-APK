@@ -51,6 +51,7 @@ import {
   pushRightsRequest,
   pushSingleSetting,
   pushTemplate,
+  pushUser,
   signInSupabaseWithPassword,
   signOutSupabase,
   SupabaseAuthUser,
@@ -140,6 +141,7 @@ class LocalEncryptedRepository {
     await db.put('settings', { id: 'default', data: updated });
     if (logChange && this.session) {
       await this.appendAudit('edit', 'settings', 'default', 'Updated hospital settings');
+      pushSingleSetting(updated).catch(() => {});
     }
     return updated;
   }
@@ -319,6 +321,7 @@ class LocalEncryptedRepository {
     wrappedMap[user.id] = await this.wrapDekForUser(user.id, input.pin, dek);
     await this.saveWrappedKeysMap(wrappedMap);
     await this.appendAudit('user_admin', 'user', user.id, `Created user ${user.username} (${user.role})`);
+    this.getSettings().then((s) => pushUser(user, s)).catch(() => {});
     return user;
   }
 
@@ -330,6 +333,7 @@ class LocalEncryptedRepository {
     const updated: UserRecord = { ...(row.data as UserRecord), active };
     await db.put('users', { id: updated.id, username: updated.username, data: updated });
     await this.appendAudit('user_admin', 'user', userId, `${active ? 'Enabled' : 'Disabled'} user ${updated.username}`);
+    this.getSettings().then((s) => pushUser(updated, s)).catch(() => {});
     return updated;
   }
 
@@ -345,6 +349,7 @@ class LocalEncryptedRepository {
     wrappedMap[userId] = await this.wrapDekForUser(userId, newPin, dek);
     await this.saveWrappedKeysMap(wrappedMap);
     await this.appendAudit('user_admin', 'user', userId, `Reset PIN for ${updated.username}`);
+    this.getSettings().then((s) => pushUser(updated, s)).catch(() => {});
   }
 
   async registerBiometricForCurrentUser(): Promise<string> {
