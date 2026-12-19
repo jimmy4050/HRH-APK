@@ -62,8 +62,49 @@ export function validateSupabaseConfig(url: string, anonKey: string): string | n
   return null;
 }
 
+// In-memory storage adapter so Supabase Auth JWTs auto-refresh during an active
+// session without ever persisting bearer tokens to localStorage/sessionStorage.
+const memoryAuthStorage = new Map<string, string>();
+const inMemoryStorageAdapter = {
+  getItem: (key: string) => memoryAuthStorage.get(key) ?? null,
+  setItem: (key: string, value: string) => {
+    memoryAuthStorage.set(key, value);
+  },
+  removeItem: (key: string) => {
+    memoryAuthStorage.delete(key);
+  },
+};
+
+export interface SupabaseAuthUser {
+  id: string;
+  email: string;
+  role?: string;
+}
+
+function formatSupabaseError(prefix: string, err: { code?: string; message: string }): string {
+  if (err.code === '42P01' || /relation .* does not exist/i.test(err.message)) {
+    return 'Connected to Supabase, but tables are missing. Run supabase/schema.sql in your SQL Editor.';
+  }
+  if (err.code === '42501' || /row-level security policy|permission denied/i.test(err.message)) {
+    return `${prefix}: Blocked by Row Level Security (RLS). Sign in with your Supabase Auth email and password first.`;
+  }
+  return `${prefix}: ${err.message}`;
+}
+
 let cachedClient: SupabaseClient | null = null;
 let cachedKey = '';
+
+function createClientWithMemoryAuth(url: string, anonKey: string): SupabaseClient {
+  return createClient(url, anonKey, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+      storageKey: 'hlg_sb_auth_v1',
+      storage: inMemoryStorageAdapter,
+    },
+  });
+}
 
 export function getSupabaseClient(settings?: HospitalSettings | null): SupabaseClient | null {
   const cfg = resolveSupabaseConfig(settings);
@@ -73,14 +114,75 @@ export function getSupabaseClient(settings?: HospitalSettings | null): SupabaseC
   if (cachedClient && cachedKey === cacheToken) {
     return cachedClient;
   }
-  cachedClient = createClient(cfg.url, cfg.anonKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
-  });
+  memoryAuthStorage.clear();
+  cachedClient = createClientWithMemoryAuth(cfg.url, cfg.anonKey);
   cachedKey = cacheToken;
   return cachedClient;
+}
+
+export async function getSupabaseAuthUser(
+  settings?: HospitalSettings | null
+): Promise<SupabaseAuthUser | null> {
+  const client = getSupabaseClient(settings);
+  if (!client) return null;
+  const { data } = await client.auth.getSession();
+  const user = data.session?.user;
+  if (!user || !user.email) return null;
+  const role =
+    typeof user.app_metadata?.role === 'string' ? user.app_metadata.role : undefined;
+  return { id: user.id, email: user.email, role };
+}
+
+export async function signInSupabaseWithPassword(
+  email: string,
+  password: string,
+  settings?: HospitalSettings | null
+): Promise<{ ok: boolean; message: string; user?: SupabaseAuthUser }> {
+  const trimmedEmail = email.trim().toLowerCase();
+  if (!trimmedEmail || !password) {
+    return { ok: false, message: 'Enter both Supabase email and password.' };
+  }
+  const client = getSupabaseClient(settings);
+  if (!client) {
+    return { ok: false, message: 'Configure a valid Supabase Project URL and public anon/publishable key first.' };
+  }
+  if (!navigator.onLine) {
+    return { ok: false, message: 'Device is offline. Cloud Auth requires an internet connection.' };
+  }
+  try {
+    const { data, error } = await client.auth.signInWithPassword({
+      email: trimmedEmail,
+      password,
+    });
+    if (error || !data.user) {
+      return { ok: false, message: error?.message || 'Supabase sign-in failed.' };
+    }
+    const role =
+      typeof data.user.app_metadata?.role === 'string'
+        ? data.user.app_metadata.role
+        : undefined;
+    return {
+      ok: true,
+      message: `Signed into Supabase Auth as ${data.user.email || trimmedEmail}.`,
+      user: { id: data.user.id, email: data.user.email || trimmedEmail, role },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'Network error signing into Supabase.',
+    };
+  }
+}
+
+export async function signOutSupabase(settings?: HospitalSettings | null): Promise<void> {
+  const client = getSupabaseClient(settings) ?? cachedClient;
+  memoryAuthStorage.clear();
+  if (!client) return;
+  try {
+    await client.auth.signOut({ scope: 'local' });
+  } catch {
+    // ignore network errors when clearing session on logout/auto-lock
+  }
 }
 
 export async function testSupabaseConnection(
@@ -90,20 +192,28 @@ export async function testSupabaseConnection(
   const validationErr = validateSupabaseConfig(url, anonKey);
   if (validationErr) return { ok: false, message: validationErr };
   try {
-    const client = createClient(url.trim(), anonKey.trim(), {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    const trimmedUrl = url.trim();
+    const trimmedKey = anonKey.trim();
+    const cacheToken = `${trimmedUrl}::${trimmedKey}`;
+    const client =
+      cachedClient && cachedKey === cacheToken
+        ? cachedClient
+        : createClientWithMemoryAuth(trimmedUrl, trimmedKey);
+    const { data: sessionData } = await client.auth.getSession();
     const { error } = await client.from('hlg_settings').select('id').limit(1);
     if (error) {
-      if (error.code === '42P01' || /relation .* does not exist/i.test(error.message)) {
-        return {
-          ok: false,
-          message: 'Connected to Supabase, but tables are missing. Run supabase/schema.sql in your SQL Editor.',
-        };
-      }
-      return { ok: false, message: `Connection failed: ${error.message}` };
+      return { ok: false, message: formatSupabaseError('Connection failed', error) };
     }
-    return { ok: true, message: 'Connected to Supabase database successfully.' };
+    if (sessionData.session?.user?.email) {
+      return {
+        ok: true,
+        message: `Connected & authenticated as ${sessionData.session.user.email}.`,
+      };
+    }
+    return {
+      ok: true,
+      message: 'Reachable (not signed into Supabase Auth yet — sign in below to satisfy RLS policies).',
+    };
   } catch (err) {
     return {
       ok: false,
@@ -368,7 +478,7 @@ export async function pushAllToSupabase(
 
   const firstErr = ops.find((o) => o.error)?.error;
   if (firstErr) {
-    return { ok: false, message: `Sync failed: ${firstErr.message}` };
+    return { ok: false, message: formatSupabaseError('Sync failed', firstErr) };
   }
 
   return {
@@ -405,7 +515,7 @@ export async function pullAllFromSupabase(settings: HospitalSettings): Promise<{
 
   const firstErr = [pRes, tRes, cRes, rRes, bRes, aRes].find((r) => r.error)?.error;
   if (firstErr) {
-    return { ok: false, message: `Pull failed: ${firstErr.message}` };
+    return { ok: false, message: formatSupabaseError('Pull failed', firstErr) };
   }
 
   const patients = (pRes.data || []).map((r) => r.data as Patient);

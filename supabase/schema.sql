@@ -192,22 +192,56 @@ alter table public.hlg_breaches enable row level security;
 alter table public.hlg_audit_logs enable row level security;
 
 -- IMPORTANT:
--- By default, RLS blocks all public access until you add policies.
--- Choose ONE option below depending on your deployment:
+-- By default, RLS blocks all public/anon access.
 --
--- OPTION A (Production — Recommended): Enable Supabase Auth + restrict to authenticated staff:
--- create policy "staff_all_patients" on public.hlg_patients for all to authenticated using (true) with check (true);
--- (Repeat per table, and keep hlg_audit_logs INSERT + SELECT only!)
---
--- OPTION B (Private Hospital Network / Quick Setup Testing):
--- Allow anon key access temporarily ONLY while testing inside a private project,
--- then switch to Option A before storing real patient PII.
-create policy "hlg_settings_sync" on public.hlg_settings for all using (true) with check (true);
-create policy "hlg_users_sync" on public.hlg_users for all using (true) with check (true);
-create policy "hlg_patients_sync" on public.hlg_patients for all using (true) with check (true);
-create policy "hlg_templates_sync" on public.hlg_templates for all using (true) with check (true);
-create policy "hlg_consents_sync" on public.hlg_consents for all using (true) with check (true);
-create policy "hlg_rights_sync" on public.hlg_rights_requests for all using (true) with check (true);
-create policy "hlg_breaches_sync" on public.hlg_breaches for all using (true) with check (true);
-create policy "hlg_audit_read" on public.hlg_audit_logs for select using (true);
-create policy "hlg_audit_insert" on public.hlg_audit_logs for insert with check (true);
+-- OPTION A (Production — Active Default): Authenticated Supabase Auth users only.
+-- Staff sign in via Supabase Auth inside the app (Login screen or Settings → Cloud Sync).
+-- Keep hlg_audit_logs SELECT + INSERT only (append-only trigger also blocks UPDATE/DELETE).
+drop policy if exists "hlg_settings_sync" on public.hlg_settings;
+drop policy if exists "hlg_users_sync" on public.hlg_users;
+drop policy if exists "hlg_patients_sync" on public.hlg_patients;
+drop policy if exists "hlg_templates_sync" on public.hlg_templates;
+drop policy if exists "hlg_consents_sync" on public.hlg_consents;
+drop policy if exists "hlg_rights_sync" on public.hlg_rights_requests;
+drop policy if exists "hlg_breaches_sync" on public.hlg_breaches;
+drop policy if exists "hlg_audit_read" on public.hlg_audit_logs;
+drop policy if exists "hlg_audit_insert" on public.hlg_audit_logs;
+
+drop policy if exists "staff_settings_all" on public.hlg_settings;
+create policy "staff_settings_all" on public.hlg_settings for all to authenticated using (true) with check (true);
+
+drop policy if exists "staff_users_all" on public.hlg_users;
+create policy "staff_users_all" on public.hlg_users for all to authenticated using (true) with check (true);
+
+drop policy if exists "staff_patients_all" on public.hlg_patients;
+create policy "staff_patients_all" on public.hlg_patients for all to authenticated using (true) with check (true);
+
+drop policy if exists "staff_templates_all" on public.hlg_templates;
+create policy "staff_templates_all" on public.hlg_templates for all to authenticated using (true) with check (true);
+
+drop policy if exists "staff_consents_all" on public.hlg_consents;
+create policy "staff_consents_all" on public.hlg_consents for all to authenticated using (true) with check (true);
+
+drop policy if exists "staff_rights_all" on public.hlg_rights_requests;
+create policy "staff_rights_all" on public.hlg_rights_requests for all to authenticated using (true) with check (true);
+
+drop policy if exists "staff_breaches_all" on public.hlg_breaches;
+create policy "staff_breaches_all" on public.hlg_breaches for all to authenticated using (true) with check (true);
+
+drop policy if exists "staff_audit_read" on public.hlg_audit_logs;
+create policy "staff_audit_read" on public.hlg_audit_logs for select to authenticated using (true);
+
+drop policy if exists "staff_audit_insert" on public.hlg_audit_logs;
+create policy "staff_audit_insert" on public.hlg_audit_logs for insert to authenticated with check (true);
+
+-- OPTION B (Sandbox / Synthetic Demo Data ONLY — NOT for real patient PII):
+-- Uncomment only if testing in an isolated non-production project without Auth:
+-- create policy "hlg_settings_sync" on public.hlg_settings for all using (true) with check (true);
+-- create policy "hlg_users_sync" on public.hlg_users for all using (true) with check (true);
+-- create policy "hlg_patients_sync" on public.hlg_patients for all using (true) with check (true);
+-- create policy "hlg_templates_sync" on public.hlg_templates for all using (true) with check (true);
+-- create policy "hlg_consents_sync" on public.hlg_consents for all using (true) with check (true);
+-- create policy "hlg_rights_sync" on public.hlg_rights_requests for all using (true) with check (true);
+-- create policy "hlg_breaches_sync" on public.hlg_breaches for all using (true) with check (true);
+-- create policy "hlg_audit_read" on public.hlg_audit_logs for select using (true);
+-- create policy "hlg_audit_insert" on public.hlg_audit_logs for insert with check (true);

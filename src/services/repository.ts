@@ -41,6 +41,7 @@ import {
 import { getDb, WrappedKeyRecord } from './db';
 import {
   deleteRemoteRecord,
+  getSupabaseAuthUser,
   pullAllFromSupabase,
   pushAllToSupabase,
   pushAuditEntry,
@@ -50,6 +51,9 @@ import {
   pushRightsRequest,
   pushSingleSetting,
   pushTemplate,
+  signInSupabaseWithPassword,
+  signOutSupabase,
+  SupabaseAuthUser,
 } from './supabaseClient';
 
 /**
@@ -279,6 +283,8 @@ class LocalEncryptedRepository {
     if (this.session) {
       await this.appendAudit('logout', 'auth', this.session.user.id, `User ${this.session.user.username} signed out`);
     }
+    const settings = await this.getSettings().catch(() => null);
+    await signOutSupabase(settings);
     this.session = null;
   }
 
@@ -858,6 +864,33 @@ class LocalEncryptedRepository {
     );
     await this.appendAudit('edit', 'supabase', 'sync_pull', res.message);
     return { ok: true, message: res.message, settings: updatedSettings };
+  }
+
+  async getSupabaseUser(settingsOverride?: HospitalSettings): Promise<SupabaseAuthUser | null> {
+    const settings = settingsOverride || (await this.getSettings());
+    return getSupabaseAuthUser(settings);
+  }
+
+  async signInSupabase(
+    email: string,
+    password: string,
+    settingsOverride?: HospitalSettings
+  ): Promise<{ ok: boolean; message: string; user?: SupabaseAuthUser }> {
+    const settings = settingsOverride || (await this.getSettings());
+    const res = await signInSupabaseWithPassword(email, password, settings);
+    if (res.ok && res.user) {
+      await this.appendAudit('login', 'supabase_auth', res.user.id, `Supabase Auth connected: ${res.user.email}`);
+    }
+    return res;
+  }
+
+  async signOutSupabase(settingsOverride?: HospitalSettings): Promise<void> {
+    const settings = settingsOverride || (await this.getSettings());
+    const user = await getSupabaseAuthUser(settings);
+    await signOutSupabase(settings);
+    if (user) {
+      await this.appendAudit('logout', 'supabase_auth', user.id, `Supabase Auth signed out: ${user.email}`);
+    }
   }
 }
 

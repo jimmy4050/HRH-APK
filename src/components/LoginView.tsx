@@ -3,6 +3,7 @@ import { Fingerprint, Lock, ShieldCheck } from 'lucide-react';
 import { HospitalSettings, Language, UserRecord } from '../types';
 import { useDict } from '../i18n/dictionary';
 import { ActiveSession, repo } from '../services/repository';
+import { resolveSupabaseConfig } from '../services/supabaseClient';
 import { isWebAuthnSupported } from '../services/utils';
 import { BrandLogo, Field, LanguageSwitcher, PWAInstallButton, btnPrimaryCls, inputCls } from './CommonUI';
 
@@ -28,6 +29,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [loading, setLoading] = useState(false);
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [bioSupported] = useState(isWebAuthnSupported());
+  const sbConfigured = resolveSupabaseConfig(settings).source !== 'none';
+  const [useCloudAuth, setUseCloudAuth] = useState(false);
+  const [sbEmail, setSbEmail] = useState('');
+  const [sbPassword, setSbPassword] = useState('');
 
   useEffect(() => {
     repo.getUsersPublic().then(setUsers).catch(() => {});
@@ -42,6 +47,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setLoading(true);
     try {
       const session = await repo.login(username, pin);
+      if (sbConfigured && useCloudAuth && sbEmail.trim() && sbPassword) {
+        const sbRes = await repo.signInSupabase(sbEmail, sbPassword, settings);
+        if (!sbRes.ok) {
+          repo.clearSession();
+          setError(`Cloud Auth: ${sbRes.message}`);
+          setLoading(false);
+          return;
+        }
+        setSbPassword('');
+      }
       onLoginSuccess(session);
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
@@ -151,6 +166,46 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   required
                 />
               </Field>
+
+              {sbConfigured && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-3.5 space-y-3">
+                  <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={useCloudAuth}
+                      onChange={(e) => setUseCloudAuth(e.target.checked)}
+                      className="h-4 w-4 accent-hlg-blue"
+                    />
+                    {d.settings.supabaseAuthLoginToggle}
+                  </label>
+                  {useCloudAuth && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <Field label={d.settings.supabaseAuthEmail} required>
+                        <input
+                          type="email"
+                          autoComplete="email"
+                          className={inputCls}
+                          placeholder="staff@hospital.org"
+                          value={sbEmail}
+                          onChange={(e) => setSbEmail(e.target.value)}
+                          required={useCloudAuth}
+                        />
+                      </Field>
+                      <Field label={d.settings.supabaseAuthPassword} required>
+                        <input
+                          type="password"
+                          autoComplete="current-password"
+                          className={inputCls}
+                          placeholder="••••••••"
+                          value={sbPassword}
+                          onChange={(e) => setSbPassword(e.target.value)}
+                          required={useCloudAuth}
+                        />
+                      </Field>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {error && (
                 <div className="rounded-xl border border-hlg-red/30 bg-red-50 dark:bg-red-950/40 px-4 py-2.5 text-sm font-medium text-hlg-red dark:text-red-300">

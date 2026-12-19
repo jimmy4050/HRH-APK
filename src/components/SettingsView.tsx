@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   CloudDownload,
@@ -9,8 +9,11 @@ import {
   Eye,
   EyeOff,
   Fingerprint,
+  LogIn,
+  LogOut,
   Save,
   ShieldAlert,
+  ShieldCheck,
   Upload,
 } from 'lucide-react';
 import { HospitalSettings, Language } from '../types';
@@ -20,6 +23,7 @@ import { repo } from '../services/repository';
 import {
   getEnvSupabaseConfig,
   resolveSupabaseConfig,
+  SupabaseAuthUser,
   testSupabaseConnection,
   validateSupabaseConfig,
 } from '../services/supabaseClient';
@@ -47,9 +51,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [showKey, setShowKey] = useState(false);
   const [sbBusy, setSbBusy] = useState(false);
   const [sbStatus, setSbStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [sbUser, setSbUser] = useState<SupabaseAuthUser | null>(null);
+  const [sbEmail, setSbEmail] = useState('');
+  const [sbPassword, setSbPassword] = useState('');
 
   const envSb = getEnvSupabaseConfig();
   const hasEnvSb = !!(envSb.url && envSb.anonKey);
+
+  useEffect(() => {
+    repo.getSupabaseUser(settings).then(setSbUser).catch(() => setSbUser(null));
+  }, [settings]);
+
+  const handleSupabaseSignIn = async () => {
+    setSbBusy(true);
+    setSbStatus(null);
+    try {
+      const saved = await repo.saveSettings(form, false);
+      onSaved(saved);
+      const res = await repo.signInSupabase(sbEmail, sbPassword, saved);
+      setSbStatus({ ok: res.ok, message: res.message });
+      if (res.ok && res.user) {
+        setSbUser(res.user);
+        setSbPassword('');
+        onNotify(res.message);
+      }
+    } catch (err) {
+      setSbStatus({ ok: false, message: err instanceof Error ? err.message : 'Auth sign-in failed' });
+    } finally {
+      setSbBusy(false);
+    }
+  };
+
+  const handleSupabaseSignOut = async () => {
+    setSbBusy(true);
+    setSbStatus(null);
+    try {
+      await repo.signOutSupabase(form);
+      setSbUser(null);
+      setSbStatus({ ok: true, message: d.settings.supabaseAuthNotSignedIn });
+    } finally {
+      setSbBusy(false);
+    }
+  };
 
   const handleLogoFile = (file: File) => {
     const reader = new FileReader();
@@ -303,6 +346,75 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           />
           {d.settings.supabaseEnableSync}
         </label>
+
+        {/* Supabase Auth Session Controls (required for production RLS policies) */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 text-hlg-blue dark:text-blue-300" />
+              {d.settings.supabaseAuthTitle}
+            </h3>
+            {sbUser && (
+              <button
+                type="button"
+                disabled={sbBusy}
+                onClick={handleSupabaseSignOut}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                {d.settings.supabaseAuthSignOut}
+              </button>
+            )}
+          </div>
+          <p className="text-xs text-slate-600 dark:text-slate-400">{d.settings.supabaseAuthHint}</p>
+
+          {sbUser ? (
+            <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-3 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>
+                {d.settings.supabaseAuthSignedInAs}: <strong className="font-mono">{sbUser.email}</strong>
+                {sbUser.role ? ` (${sbUser.role})` : ''}
+              </span>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label={d.settings.supabaseAuthEmail}>
+                <input
+                  type="email"
+                  autoComplete="email"
+                  className={inputCls}
+                  placeholder="staff@hospital.org"
+                  value={sbEmail}
+                  onChange={(e) => setSbEmail(e.target.value)}
+                />
+              </Field>
+              <Field label={d.settings.supabaseAuthPassword}>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  className={inputCls}
+                  placeholder="••••••••"
+                  value={sbPassword}
+                  onChange={(e) => setSbPassword(e.target.value)}
+                />
+              </Field>
+              <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={sbBusy || !sbEmail.trim() || !sbPassword}
+                  onClick={handleSupabaseSignIn}
+                  className={btnSecondaryCls}
+                >
+                  <LogIn className="h-4 w-4" />
+                  {d.settings.supabaseAuthSignIn}
+                </button>
+                <span className="text-[11px] text-amber-700 dark:text-amber-300">
+                  {d.settings.supabaseAuthNotSignedIn}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
 
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={sbBusy} onClick={handleTestSupabase} className={btnSecondaryCls}>

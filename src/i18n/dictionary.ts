@@ -483,6 +483,15 @@ export interface Dictionary {
     supabaseCopySql: string;
     supabaseDownloadSql: string;
     supabaseSqlCopied: string;
+    supabaseAuthTitle: string;
+    supabaseAuthHint: string;
+    supabaseAuthEmail: string;
+    supabaseAuthPassword: string;
+    supabaseAuthSignIn: string;
+    supabaseAuthSignOut: string;
+    supabaseAuthSignedInAs: string;
+    supabaseAuthNotSignedIn: string;
+    supabaseAuthLoginToggle: string;
   };
   backup: {
     title: string;
@@ -977,6 +986,15 @@ export const DICT: Record<Language, Dictionary> = {
       supabaseCopySql: 'Copy SQL Schema',
       supabaseDownloadSql: 'Download schema.sql',
       supabaseSqlCopied: 'SQL schema copied to clipboard.',
+      supabaseAuthTitle: 'Cloud Authentication (Supabase Auth)',
+      supabaseAuthHint: 'Sign in with a staff email and password created in Supabase Authentication → Users so sync passes Row Level Security (RLS). Passwords are never saved on this device.',
+      supabaseAuthEmail: 'Supabase Auth Email',
+      supabaseAuthPassword: 'Password',
+      supabaseAuthSignIn: 'Sign In to Supabase',
+      supabaseAuthSignOut: 'Disconnect Auth',
+      supabaseAuthSignedInAs: 'Authenticated as',
+      supabaseAuthNotSignedIn: 'Not signed in to Supabase Auth (required for production RLS policies).',
+      supabaseAuthLoginToggle: 'Also sign into Supabase Cloud Sync (online)',
     },
     backup: {
       title: 'Encrypted Backup & Restore',
@@ -1494,6 +1512,15 @@ export const DICT: Record<Language, Dictionary> = {
       supabaseCopySql: 'SQL સ્કીમા કોપી કરો',
       supabaseDownloadSql: 'schema.sql ડાઉનલોડ કરો',
       supabaseSqlCopied: 'SQL સ્કીમા કોપી થઈ ગઈ.',
+      supabaseAuthTitle: 'ક્લાઉડ પ્રમાણીકરણ (Supabase Auth)',
+      supabaseAuthHint: 'Row Level Security (RLS) પસાર કરવા Supabase Authentication → Users માં બનાવેલ સ્ટાફ ઇમેઇલ અને પાસવર્ડથી સાઇન ઇન કરો. પાસવર્ડ આ ઉપકરણ પર સાચવાતો નથી.',
+      supabaseAuthEmail: 'Supabase Auth ઇમેઇલ',
+      supabaseAuthPassword: 'પાસવર્ડ',
+      supabaseAuthSignIn: 'Supabase માં સાઇન ઇન કરો',
+      supabaseAuthSignOut: 'Auth ડિસ્કનેક્ટ કરો',
+      supabaseAuthSignedInAs: 'સાઇન ઇન કરેલ',
+      supabaseAuthNotSignedIn: 'Supabase Auth માં સાઇન ઇન નથી (પ્રોડક્શન RLS માટે જરૂરી).',
+      supabaseAuthLoginToggle: 'Supabase ક્લાઉડ સિંકમાં પણ સાઇન ઇન કરો (ઓનલાઇન)',
     },
     backup: {
       title: 'સુરક્ષિત બેકઅપ અને રીસ્ટોર',
@@ -2011,6 +2038,15 @@ export const DICT: Record<Language, Dictionary> = {
       supabaseCopySql: 'SQL स्कीमा कॉपी करें',
       supabaseDownloadSql: 'schema.sql डाउनलोड करें',
       supabaseSqlCopied: 'SQL स्कीमा कॉपी हो गई।',
+      supabaseAuthTitle: 'क्लाउड प्रमाणीकरण (Supabase Auth)',
+      supabaseAuthHint: 'Row Level Security (RLS) पास करने हेतु Supabase Authentication → Users में बनाए गए स्टाफ ईमेल और पासवर्ड से साइन इन करें। पासवर्ड इस डिवाइस पर सहेजा नहीं जाता।',
+      supabaseAuthEmail: 'Supabase Auth ईमेल',
+      supabaseAuthPassword: 'पासवर्ड',
+      supabaseAuthSignIn: 'Supabase में साइन इन करें',
+      supabaseAuthSignOut: 'Auth डिस्कनेक्ट करें',
+      supabaseAuthSignedInAs: 'साइन इन खाते',
+      supabaseAuthNotSignedIn: 'Supabase Auth में साइन इन नहीं है (प्रोडक्शन RLS हेतु आवश्यक)।',
+      supabaseAuthLoginToggle: 'Supabase क्लाउड सिंक में भी साइन इन करें (ऑनलाइन)',
     },
     backup: {
       title: 'एन्क्रिप्टेड बैकअप और रीस्टोर',
